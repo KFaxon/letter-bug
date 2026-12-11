@@ -17,6 +17,7 @@
 
      node make-voice.mjs sample "Cup." "I see a cat."    try a few lines, pack nothing
      node make-voice.mjs sample "=kˈʌp."                 the same, from sounds
+     node make-voice.mjs sample "/m/" "/a/"              letter sounds
      SHARE=0/3 node make-voice.mjs                       record a third of the lines
                                                          (run 0/3, 1/3 and 2/3 side by
                                                          side, then once without) */
@@ -54,6 +55,8 @@ const { parts, sentences } = box.Lines.all();
 
 // A letter on its own is its name.
 const script = part => /^[A-Z]$/.test(part) ? part + '.' : part;
+// "/m/" is the sound a letter makes, not a word.
+const soundOf = part => (/^\/([a-z]+)\/$/.exec(part) || [])[1];
 const single = part => !script(part).trim().includes(' ');
 
 /* ---------- how each part is pronounced ---------- */
@@ -62,7 +65,7 @@ const PUNCT = /(\s*[;:,.!?¡¿—…"«»“”(){}[\]]+\s*)+/g;
 
 // Places where the dictionary picks the wrong reading.
 const FIXES = [
-  [/^ɐ (?=ɪz fɔːɹ )/, 'ˈeɪ '],                 // "A is for ...": the letter's name, not "uh"
+  [/^ɐ (?=ɪz fɔːɹ |sˈɛz$)/, 'ˈeɪ '],           // "A is for ...", "A says": the letter's name, not "uh"
   [/ˈɑːnvəlˌoʊp/g, 'ˈɛnvəlˌoʊp'],              // envelope with a short e, as in "E is for"
   [/ˌɪɡjuːˈɑːnə/g, 'ɪɡwˈɑːnə'],                // iguana
   [/ðˈ?ə(?=[.!?]$)/, 'ðˈʌ']                    // "the" as the word being taught: a clear "thuh"
@@ -243,6 +246,79 @@ function takes(part, ph) {
   ].filter((t, i) => !(i === 3 && ph.endsWith('!')));
 }
 
+/* ---------- letter sounds ---------- */
+// Asked for one sound on its own, Kokoro says something else. So each sound is
+// cut out of a word it says well: the m from "mud", the a from "at".
+//   hold   a sound that can be held (mmm, sss): the word up to its vowel, stretched
+//   start  a sound that cannot (b, t, w): the first moment of the word
+//   vowel  the vowel of a word that ends in a stop
+//   end    what follows the vowel (the ks of "box")
+const CUTS = {
+  a: ['ˈæt', 'vowel'], e: ['ˈɛt', 'vowel'], i: ['ˈɪt', 'vowel'], o: ['ˈɑt', 'vowel'], u: ['ˈʌp', 'vowel'],
+  m: ['mˈʌd', 'hold'], n: ['nˈʌt', 'hold'], s: ['sˈʌn', 'hold'], f: ['fˈʌn', 'hold'], z: ['zˈɪp', 'hold'],
+  v: ['vˈæn', 'hold'], l: ['lˈʌk', 'hold'],
+  r: ['ɹˈʌɡ', 'start', 0.16], w: ['wˈʌn', 'start', 0.15], y: ['jˈʌm', 'start', 0.15], h: ['hˈʌt', 'start', 0.14],
+  b: ['bˈʌɡ', 'start', 0.11], d: ['dˈʌk', 'start', 0.11], g: ['ɡˈʌm', 'start', 0.12], p: ['pˈʌp', 'start', 0.12],
+  t: ['tˈʌb', 'start', 0.12], k: ['kˈʌp', 'start', 0.13], j: ['ʤˈʌɡ', 'start', 0.15], kw: ['kwˈɪt', 'start', 0.18],
+  ks: ['bˈɑks', 'end']
+};
+const FRAME = RATE / 200;                         // 5 ms
+function frames(x) {
+  const out = [];
+  for (let i = 0; i + FRAME <= x.length; i += FRAME) {
+    let n = 0;
+    for (let j = i; j < i + FRAME; j++) n += x[j] * x[j];
+    out.push(Math.sqrt(n / FRAME));
+  }
+  return out;
+}
+const filtered = (x, filter) => floats(ffmpeg(['-f', 'f32le', '-ar', RATE, '-ac', 1, '-i', 'pipe:0', '-af', filter, '-f', 'f32le', 'pipe:1'], bytes(x)));
+
+async function letterSound(key) {
+  const [word, kind, secs] = CUTS[key];
+  // The word is said first, with a few more words after it so that it comes
+  // out as it would in a sentence. (For the end of a word, it is said last.)
+  const said = await speak(kind === 'end' ? 'sˈA: ' + word + '.' : word + ', sˈA ɪt.');
+  const all = frames(said), top = Math.max(...all);
+  const begin = all.findIndex(v => v > top * 0.012);
+  // Vowels are where the middle of the spectrum is loud.
+  const mid = frames(filtered(said, 'highpass=f=500,lowpass=f=2500'));
+  const midTop = Math.max(...mid);
+  const vowel = mid.findIndex((v, i) => i >= begin && v > midTop * 0.35 && mid[i + 1] > midTop * 0.35 && mid[i + 2] > midTop * 0.35);
+  let after = vowel;
+  while (after < mid.length && mid[after] > midTop * 0.15) after++;      // where the first vowel is over
+  let last = all.length - 1;
+  while (last > 0 && all[last] < top * 0.03) last--;
+  let lastVowel = last;                                                  // where the last vowel is over
+  while (lastVowel > 0 && mid[lastVowel] < midTop * 0.3) lastVowel--;
+
+  let from = begin, to, stretch = 1;
+  if (kind === 'hold') { to = vowel - 2; stretch = Math.min(4, Math.max(1, 0.3 * 200 / (to - from))); }
+  else if (kind === 'start') to = begin + Math.round(secs * 200);
+  else if (kind === 'vowel') to = after;
+  else { from = lastVowel + 1; to = last + 1; }
+  if (process.env.DEBUG) console.log(key, word, { begin, vowel, after, lastVowel, last, from, to },
+    '\n  all', all.map(v => Math.round(v / top * 9)).join(''), '\n  mid', mid.map(v => Math.round(v / midTop * 9)).join(''));
+  if (to - from < 6) throw new Error(`the cut for /${key}/ is too short`);
+
+  let cut = Float32Array.from(said.subarray(Math.max(0, from * FRAME - RATE * 0.01), to * FRAME));
+  const edge = (x, fadeIn, fadeOut) => { for (let i = 0; i < x.length; i++) x[i] *= Math.min(1, i / fadeIn, (x.length - 1 - i) / fadeOut); return x; };
+  edge(cut, RATE * 0.008, RATE * (kind === 'start' ? 0.05 : 0.025));
+  for (let left = stretch; left > 1.01; left /= 2) cut = filtered(cut, 'atempo=' + (1 / Math.min(2, left)).toFixed(3));
+  if (stretch > 1) edge(cut, RATE * 0.01, RATE * 0.06);
+
+  // As loud as it was in the word, raised a little if it is a quiet sound.
+  const rms = x => Math.sqrt(x.reduce((n, v) => n + v * v, 0) / x.length);
+  const speech = all.filter(v => v > top * 0.1);
+  const wordRms = Math.sqrt(speech.reduce((n, v) => n + v * v, 0) / speech.length);
+  let peak = 0;
+  for (const v of cut) peak = Math.max(peak, Math.abs(v));
+  const gain = Math.min(LEVEL / rms(cut), 2.2 * LEVEL / wordRms, 0.97 / peak);
+  const out = new Float32Array(cut.length + RATE * 0.06);
+  for (let i = 0; i < cut.length; i++) out[i] = cut[i] * gain;
+  return { sound: out, note: `${kind} of "${word}", ${Math.round((to - from) * 5)} ms${stretch > 1 ? ' held ' + stretch.toFixed(1) + ' times as long' : ''}`, said };
+}
+
 /* ---------- run ---------- */
 const only = process.argv[2] === 'sample' ? process.argv.slice(3) : null;
 
@@ -274,7 +350,8 @@ const started = Date.now();
 for (const [n, part] of todo.entries()) {
   // With 'sample', a part that starts with = is sounds, not words.
   const given = only && part.startsWith('=');
-  const ph = given ? part.slice(1) : await sounds(script(part));
+  const cutKey = soundOf(part);
+  const ph = given ? part.slice(1) : cutKey ? 'cut 2|' + CUTS[cutKey].join('|') : await sounds(script(part));
   const id = hash([VOICE, SPEED, single(part), ph].join('|'));
   const file = { pcm: path.join(pcmDir, id + '.f32'), mp3: path.join(mp3Dir, id + '.mp3'),
     slow: path.join(mp3Dir, id + '-slow.mp3'), heard: path.join(heardDir, id + '.json') };
@@ -289,6 +366,14 @@ for (const [n, part] of todo.entries()) {
       words: was.times ? part.split(' ').map((w, i) => [w, was.times[i]]) : []
     }));
     kept++;
+  } else if (cutKey && !fs.existsSync(file.heard)) {
+    const { sound, note } = await letterSound(cutKey);
+    const pcm = bytes(sound), mp3 = toMp3(pcm);
+    fs.writeFileSync(file.pcm, pcm);
+    fs.writeFileSync(file.mp3, mp3);
+    fs.writeFileSync(file.slow, toMp3(pcm, 'atempo=0.9'));
+    fs.writeFileSync(file.heard, JSON.stringify({ text: part, seconds: +(sound.length / RATE).toFixed(2), how: 'cut from a word', note, verdict: 0, words: [] }));
+    made++;
   } else if (!fs.existsSync(file.heard)) {
     let best = null;
     for (const [how, make] of given ? [['as given', () => speak(ph)]] : takes(part, ph)) {
@@ -313,7 +398,9 @@ console.log(`recorded ${made} new, kept ${kept} from the app and ${jobs.length -
 if (share[1]) process.exit(0);
 
 if (only) {
-  for (const j of jobs) console.log(JSON.stringify(j.part).padEnd(30), j.ph.padEnd(26), '->', JSON.stringify(j.heard.text).padEnd(24), j.heard.seconds + ' s,', j.heard.how);
+  const tried = dir('sample');
+  jobs.forEach((j, n) => fs.copyFileSync(j.file.mp3, path.join(tried, String(n).padStart(2, '0') + '-' + j.part.replace(/[^A-Za-z]+/g, '') + '.mp3')));
+  for (const j of jobs) console.log(JSON.stringify(j.part).padEnd(30), j.ph.padEnd(26), '->', JSON.stringify(j.heard.text).padEnd(24), j.heard.seconds + ' s,', j.heard.note || j.heard.how);
   process.exit(0);
 }
 

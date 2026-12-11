@@ -21,9 +21,13 @@
     isFor: (ch, word) => `${ch.toUpperCase()} is for ${word}.`,
     startsWith: word => `${cap(word)} starts with ${word[0].toUpperCase()}.`,
 
+    sound: ch => `/${D.sound[ch.toLowerCase()]}/`,     // the letter's sound, not its name
+    says: ch => `${ch.toUpperCase()} says`,
+    saysSound: ch => [L.says(ch), L.sound(ch)],
+
     traceStart: ch => [`Trace ${L.kind(ch)}.`, 'Start at the green dot.'],
     traceHear: ch => isNum(ch) ? [cap(L.kind(ch)) + '.']
-      : [cap(L.kind(ch)) + '.', L.isFor(ch, D.keys[ch.toLowerCase()][0][0])],
+      : [cap(L.kind(ch)) + '.', L.isFor(ch, D.keys[ch.toLowerCase()][0][0])].concat(L.saysSound(ch)),
     traceNext: rep => [rep === 1 ? 'Great! Now follow the dots.' : 'Yes! Now try it all by yourself.'],
     // When a try at tracing goes wrong.
     helpStart: ['Start at the green dot.'],
@@ -38,6 +42,11 @@
     whichYes: word => ['Yes!', L.startsWith(word)],
     whichNo: word => [L.startsWith(word)],
 
+    phonAsk: ch => ['Which letter makes this sound?', L.sound(ch)],
+    phonYes: ch => ['Yes!'].concat(L.saysSound(ch)),
+    phonNo: ch => L.soundNo(ch).concat(L.saysSound(ch)),
+    phonPicAsk: ch => ['Which one starts with this sound?', L.sound(ch)],
+
     sightAsk: w => [`Find the word: ${w}.`],
     sightYes: (w, cheer) => [L.word(w), cheer],
     sightNo: w => [`That word is ${w}.`],
@@ -47,6 +56,12 @@
 
     buildAsk: word => [L.word(word), 'Can you spell it?'],
     buildDone: word => word.split('').map(L.letter).concat(L.word(word)),
+
+    // A word whose letters make their usual sounds: sound it out, then say it.
+    soundOut: word => word.split('').map(L.sound).concat(L.word(word)),
+
+    bookIntro: ['Tap a word to hear it.'],
+    bookTitle: b => [b.title + '.'],
 
     writeStart: w => [`Let's write ${w}.`],
     writeDone: w => [L.word(w), `You wrote ${w}.`],
@@ -69,6 +84,7 @@
         add(L.letter(ch));
         add(L.soundNo(ch));
         add(L.whichAsk(ch));
+        add(L.saysSound(ch));
         D.keys[ch].forEach(k => {
           add(L.soundAsk(k[0]));
           add(L.soundYes(ch, k[0]));
@@ -78,6 +94,19 @@
 
       D.sight[1].concat(D.sight[2]).forEach(w => { add(L.sightAsk(w)); add(L.sightNo(w)); add(L.word(w)); });
       D.cheers.forEach(add);
+
+      add(L.phonAsk('a'));
+      add(L.phonPicAsk('a'));
+      add(L.bookIntro);
+      const texts = [];
+      D.books.forEach(b => {
+        add(L.bookTitle(b));
+        b.pages.map(p => p.t).concat(b.q.t).forEach(t => {
+          texts.push(t);
+          add(t);
+          t.split(' ').forEach(w => add(L.word(L.bare(w))));
+        });
+      });
 
       add(L.readIntro);
       add(L.readAgain);
@@ -90,7 +119,7 @@
       add(L.slowTest);
       [L.helpStart, L.helpResume, L.helpWatch, L.helpDot].forEach(add);
 
-      return { parts: Array.from(parts), sentences: D.read.map(s => s.t) };
+      return { parts: Array.from(parts), sentences: D.read.map(s => s.t).concat(texts) };
     }
   };
 

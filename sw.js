@@ -1,7 +1,7 @@
 /* Letter Bug offline support. Everything is saved on the device the first
    time it opens, so it keeps working with no internet. Change the version
    name whenever files change so devices pick up the new copy. */
-const CACHE = 'letterbug-v2';
+const CACHE = 'letterbug-v3';
 const FILES = [
   './',
   'index.html',

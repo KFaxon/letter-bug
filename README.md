@@ -9,11 +9,18 @@ nothing to buy. It keeps working with no internet once it is on the Home Screen.
 | Activity | What she does |
 | --- | --- |
 | Trace letters | Writes each capital, small letter and number three times with less help each time: full guide, then dots, then from memory. |
+| Letter sounds | Hears the sound a letter makes ("mmm", not "em") and picks the letter, or a picture that starts with it. |
 | First sounds | Sees a picture, hears the word, picks the letter it starts with. |
-| Build words | Spells a pictured word from letter tiles. |
+| Build words | Spells a pictured word from letter tiles. Short words such as "cat" are sounded out letter by letter. |
 | Sight words | Hears a common word and finds it. |
 | Write words | Traces whole words, including her own name. |
 | Read and match | Reads a short sentence and taps the matching picture. |
+| Stories | Reads a four-page book made of words from the other games, then answers one question about it. |
+
+Every game remembers what she gets right and wrong. Something she misses comes
+back sooner and more often until she has it, and letters she needed help
+tracing wait at the top of Trace letters. The grown-ups page shows how she is
+doing: what she knows, what needs more practice, and each letter at a glance.
 
 When a try at tracing goes wrong (started in the wrong place, went the wrong
 way, wandered off the letter, or stopped part of the way), the stray line is
@@ -67,6 +74,11 @@ cd tools/voice
 npm install
 node make-voice.mjs
 ```
+
+The sound of a letter cannot be recorded on its own: asked for just "m", the
+voice says something else. So each letter sound is cut out of a word the voice
+says well (the m of "mud", the a of "at"). Which word each comes from is the
+`CUTS` table in `tools/voice/make-voice.mjs`.
 
 A word with no recording still works: the device's built-in voice says it.
 

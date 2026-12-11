@@ -78,18 +78,24 @@
 
   /* ---------- saved progress (stays on this device) ---------- */
   const KEY = 'letterbug.v1';
-  const fresh = () => ({ name: '', voice: '', slow: false, sfx: true, pencil: false, stars: 0, trace: {}, wrote: {}, streak: {}, lvl: {} });
+  const fresh = () => ({ name: '', voice: '', slow: false, sfx: true, pencil: false, stars: 0, trace: {}, wrote: {}, streak: {}, lvl: {},
+    seen: {}, miss: {}, hard: {}, books: {} });
   let st = fresh();
   try { st = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* private mode */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* storage blocked */ } };
   const applySettings = () => { Voice.use(st.voice); Voice.setSlow(st.slow); Sfx.set(st.sfx); Tracer.pencilOnly = !!st.pencil; };
   applySettings();
 
-  // Pick the item she knows least, skipping ones she just had.
+  // Pick the item she knows least, skipping ones she just had. One she got
+  // wrong today comes back soon, and more often until she gets it right.
+  const again = {};
   function pickWeak(items, keyOf, recent) {
     const pool = items.filter(x => !recent.includes(keyOf(x)));
     const list = pool.length ? pool : items;
-    const weights = list.map(x => 1 / Math.pow(1 + (st.streak[keyOf(x)] || 0), 1.3));
+    const weights = list.map(x => {
+      const k = keyOf(x);
+      return (again[k] ? 5 : st.miss[k] && !st.streak[k] ? 2 : 1) / Math.pow(1 + (st.streak[k] || 0), 1.3);
+    });
     let r = Math.random() * weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < list.length; i++) {
       r -= weights[i];
@@ -97,7 +103,13 @@
     }
     return list[list.length - 1];
   }
-  const mark = (key, firstTry) => { st.streak[key] = firstTry ? Math.min(6, (st.streak[key] || 0) + 1) : 0; };
+  const mark = (key, firstTry) => {
+    st.streak[key] = firstTry ? Math.min(6, (st.streak[key] || 0) + 1) : 0;
+    st.seen[key] = (st.seen[key] || 0) + 1;
+    if (firstTry) delete again[key];
+    else { st.miss[key] = (st.miss[key] || 0) + 1; again[key] = true; }
+  };
+  const knows = key => (st.streak[key] || 0) >= 3;
 
   /* ---------- screens: shared pieces ---------- */
   let cleanup = null;
@@ -259,11 +271,13 @@
           h('button.btn.round', { onclick: () => go('grownups'), 'aria-label': 'For grown-ups' }, icon('grown')))),
       h('main.cards',
         card('letters', 'var(--pink)', 'Trace letters', ink('Aa')),
+        card('phonics', 'var(--teal)', 'Letter sounds', [h('span.sayart', icon('say')), ink('m')]),
         card('sounds', 'var(--green)', 'First sounds', [h('span.emo', '🍎'), ink('a')]),
         card('build', 'var(--blue)', 'Build words', h('span.minitiles', 'cat'.split('').map(c => h('i', ink(c, { w: 46 }))))),
         card('sight', 'var(--grape)', 'Sight words', h('span.flash', ink('the'))),
         card('write', 'var(--tang)', 'Write words', [h('span.emo', '🐶'), ink('dog')]),
-        card('read', 'var(--red)', 'Read and match', [h('span.flash', ink('I see', { gap: 13 })), h('span.emo', '🐱')])));
+        card('read', 'var(--red)', 'Read and match', [h('span.flash', ink('I see', { gap: 13 })), h('span.emo', '🐱')]),
+        card('books', 'var(--moss)', 'Stories', h('span.emo', '📖'))));
   }
 
   /* ---------- trace letters ---------- */
@@ -291,7 +305,12 @@
     const grid = h('div.lettergrid', D[tab].split('').map(ch =>
       h('button.ltile', { onclick: () => go('trace/' + ch), 'aria-label': L.kind(ch) },
         ink(ch, { w: 64 }), pips(st.trace[ch] || 0))));
-    root.append(bar({ title: tabs }), h('main.scroll', grid));
+    // Letters she needed help with last time, hardest first.
+    const hard = (D.UP + D.LOW + D.NUM).split('').filter(ch => (st.hard[ch] || 0) >= 1)
+      .sort((a, b) => st.hard[b] - st.hard[a]).slice(0, 4);
+    const strip = hard.length ? h('div.practice', { 'aria-label': 'Letters to practise' }, bugArt(), hard.map(ch =>
+      h('button.ltile', { onclick: () => go('trace/' + ch), 'aria-label': L.kind(ch) }, ink(ch, { w: 64 }), pips(st.trace[ch] || 0)))) : '';
+    root.append(bar({ title: tabs }), h('main.scroll', strip, grid));
   }
 
   function trace(root, ch) {
@@ -300,7 +319,7 @@
     const set = D[tab], at = set.indexOf(ch);
     const key = tab === 'NUM' ? null : D.keys[ch.toLowerCase()][0];
     const step = d => go('trace/' + set[(at + d + set.length) % set.length]);
-    let rep = 0, tracer = null, dead = false;
+    let rep = 0, tracer = null, dead = false, helps = 0;
 
     const repPips = h('div.bar-pips');
     const showReps = () => repPips.replaceChildren(pips(rep, 'big'));
@@ -309,12 +328,16 @@
 
     function start() {
       if (tracer) tracer.destroy();
-      tracer = new Tracer(stage, ch, { level: rep + 1, tint: at, onStroke: () => Sfx.pop(), onHelp: coach(), onDone: done });
+      const say = coach();
+      helps = 0;
+      tracer = new Tracer(stage, ch, { level: rep + 1, tint: at, onStroke: () => Sfx.pop(), onHelp: x => { helps++; say(x); }, onDone: done });
     }
 
     function done() {
       if (dead) return;
       rep++;
+      // How much help this letter takes: recent tries count most.
+      st.hard[ch] = +((st.hard[ch] || 0) * 0.5 + helps).toFixed(2);
       st.trace[ch] = Math.max(st.trace[ch] || 0, rep);
       st.stars++;
       save();
@@ -346,6 +369,38 @@
     Voice.say(L.traceStart(ch));
     return () => { dead = true; if (tracer) tracer.destroy(); };
   }
+
+  /* ---------- letter sounds ---------- */
+  function phonQ(level, recent) {
+    const all = D.LOW.split('');
+    const pictures = l => D.keys[l].filter(k => !k[2] && !D.oddStart.includes(k[0]));
+    const target = pickWeak(level === 3 ? all.filter(l => pictures(l).length) : all, l => 'ph:' + l, recent);
+    const off = target + (D.confuse[target] || '');
+    const others = all.filter(l => !off.includes(l) && D.sound[l] !== D.sound[target]);
+    const q = { key: 'ph:' + target, solo: true, prompt: h('div.hearme', icon('say')) };
+
+    if (level === 3) {                                     // hear the sound: which picture starts with it?
+      const right = pick(pictures(target));
+      const wrong = shuffle(others.filter(l => pictures(l).length)).slice(0, 2).map(l => pick(pictures(l)));
+      return Object.assign(q, {
+        kind: 'pics', say: L.phonPicAsk(target), yes: L.whichYes(right[0]),
+        choices: shuffle([right].concat(wrong)).map(k => ({ node: h('span.emo', k[1]), ok: k === right, say: L.whichNo(k[0]) }))
+      });
+    }
+
+    let wrong = shuffle(others);                           // hear the sound: which letter makes it?
+    if (level === 2) {
+      const near = shuffle((D.alike[target] || '').split('').filter(l => others.includes(l)));
+      wrong = near.concat(wrong.filter(l => !near.includes(l)));
+    }
+    wrong = wrong.slice(0, level === 1 ? 2 : 3);
+    const face = l => level === 1 ? l.toUpperCase() + l : l;
+    return Object.assign(q, {
+      kind: 'letters', say: L.phonAsk(target), yes: L.phonYes(target),
+      choices: shuffle([target].concat(wrong)).map(l => ({ node: ink(face(l), { gap: 12 }), ok: l === target, say: L.phonNo(l) }))
+    });
+  }
+  const phonics = root => quiz(root, { id: 'phonics', levels: 3, total: 6, question: phonQ });
 
   /* ---------- first sounds ---------- */
   function soundsQ(level, recent) {
@@ -412,9 +467,10 @@
   const sight = root => quiz(root, { id: 'sight', levels: 3, total: 6, question: sightQ });
 
   /* ---------- read and match ---------- */
-  function readQ(level, recent, n) {
-    const s = pickWeak(D.read.filter(x => x.l === level), x => 'rd:' + x.t, recent);
-    const words = s.t.split(' ');
+  // A sentence whose words can each be tapped to hear them, and which lights
+  // each word as the whole of it is read out.
+  function sentence(text) {
+    const words = text.split(' ');
     const row = h('div.sentence', words.map(w => {
       const b = h('button.word', ink(w, { pad: 5, gap: 13 }));
       b.onclick = e => { e.stopPropagation(); Voice.say(L.word(L.bare(w))); };
@@ -423,9 +479,15 @@
     const light = i => Array.from(row.children).forEach((c, j) => c.classList.toggle('lit', j === i));
     const starts = [];
     words.reduce((pos, w) => { starts.push(pos); return pos + w.length + 1; }, 0);
-    const readAloud = () => Voice.say(s.t, {
+    const aloud = () => Voice.say(text, {
       onword: at => light(starts.findIndex((p, k) => at >= p && at <= p + words[k].length))
     }).then(() => light(-1));
+    return { row, aloud };
+  }
+
+  function readQ(level, recent, n) {
+    const s = pickWeak(D.read.filter(x => x.l === level), x => 'rd:' + x.t, recent);
+    const { row, aloud: readAloud } = sentence(s.t);
     return {
       key: 'rd:' + s.t, kind: 'pics',
       prompt: row,
@@ -436,6 +498,82 @@
     };
   }
   const read = root => quiz(root, { id: 'read', levels: 2, total: 5, question: readQ });
+
+  /* ---------- stories ---------- */
+  function books(root) {
+    root.append(
+      bar({ title: h('span.heading', 'Stories') }),
+      h('main.scroll', h('div.bookgrid', D.books.map((b, i) =>
+        h('button.bookcard', { onclick: () => go('book/' + i), 'aria-label': b.title },
+          h('span.emo', b.e), ink(b.title, { gap: 13 }), st.books[b.title] ? icon('star', 'on done') : '')))));
+  }
+
+  function book(root, id) {
+    const b = D.books[+id];
+    if (!b) return go('books');
+    let page = 0, dead = false, cur = null;
+
+    const dots = h('div.dots', b.pages.map(() => h('i')));
+    const main = h('main.book');
+    const prev = h('button.btn.round', { onclick: () => turn(-1), 'aria-label': 'Page before' }, icon('back'));
+    const next = h('button.btn.round.primary', { onclick: () => turn(1), 'aria-label': 'Next page' }, icon('next'));
+    const hear = h('button.btn.round.pinkbtn', { onclick: () => cur && cur.aloud(), 'aria-label': 'Hear it' }, icon('say'));
+
+    function turn(d) {
+      page = Math.max(0, Math.min(b.pages.length, page + d));
+      show();
+    }
+
+    function show() {
+      if (dead) return;
+      Voice.stop();
+      Array.from(dots.children).forEach((d, i) => { d.className = i < page ? 'good' : i === page ? 'ok' : ''; });
+      prev.style.visibility = page ? '' : 'hidden';
+      next.style.visibility = page < b.pages.length ? '' : 'hidden';
+      if (page === b.pages.length) return ask();
+      cur = sentence(b.pages[page].t);
+      main.replaceChildren(h('div.pic.emo', b.pages[page].e), cur.row);
+    }
+
+    // After the last page: one question about the story.
+    function ask() {
+      let first = true, locked = false;
+      cur = sentence(b.q.t);
+      const choices = h('div.choices.pics', { style: { '--n': 3 } }, shuffle([b.q.a].concat(b.q.x)).map(e => {
+        const c = h('button.choice', h('span.emo', e));
+        c.onclick = () => {
+          if (locked || c.disabled) return;
+          if (e !== b.q.a) {
+            first = false;
+            c.disabled = true;
+            c.classList.add('no');
+            Sfx.oops();
+            return;
+          }
+          locked = true;
+          c.classList.add('yes');
+          st.books[b.title] = (st.books[b.title] || 0) + 1;
+          st.stars += 3;
+          mark('bk:' + b.title, first);
+          save();
+          Voice.say(pick(D.cheers));
+          party(root, { stars: first ? 3 : 2, actions: [
+            { icon: 'grid', text: 'All stories', go: () => go('books') },
+            { icon: 'again', text: 'Again', go: () => { page = 0; show(); } },
+            { icon: 'next', text: 'Next', primary: true, go: () => go('book/' + (+id + 1) % D.books.length) }
+          ] });
+        };
+        return c;
+      }));
+      main.replaceChildren(cur.row, choices);
+      cur.aloud();
+    }
+
+    root.append(bar({ back: 'books', title: dots }), main, h('footer.foot', prev, hear, next));
+    show();
+    Voice.say(L.bookTitle(b).concat(L.bookIntro));
+    return () => { dead = true; };
+  }
 
   /* ---------- build words ---------- */
   function build(root) {
@@ -463,6 +601,7 @@
       recent.push('bw:' + word);
       if (recent.length > 4) recent.shift();
       let pos = 0, misses = 0, clean = true, locked = false;
+      const sounded = D.soundOut.includes(word);          // each letter makes its usual sound
 
       pic.textContent = entry[1];
       slots.className = 'slots';
@@ -501,7 +640,7 @@
         pos++;
         misses = 0;
         Sfx.pop();
-        if (pos < word.length) { Voice.say(L.letter(ch)); return; }
+        if (pos < word.length) { Voice.say(sounded ? L.sound(ch) : L.letter(ch)); return; }
 
         locked = true;
         slots.classList.add('win');
@@ -511,7 +650,7 @@
         dots.children[n].className = clean ? 'good' : 'ok';
         n++;
         save();
-        await Voice.say(L.buildDone(word));
+        await Voice.say(sounded ? L.soundOut(word) : L.buildDone(word));
         await wait(400);
         next();
       }
@@ -602,6 +741,49 @@
       return box;
     };
 
+    // How she is doing, from what the games have seen.
+    function progress() {
+      const low = D.LOW.split(''), glyphs = (D.UP + D.LOW + D.NUM).split('');
+      const sightWords = D.sight[1].concat(D.sight[2]);
+      const buildWords = Array.from(new Set([1, 2, 3].flatMap(n => D.build[n].map(e => e[0]))));
+      const stat = (label, n, of) => h('div.stat',
+        h('span', label), h('b', `${n} of ${of}`), h('i.meter', { style: { '--p': of ? n / of : 0 } }));
+      // Missed, and not yet got right twice in a row since.
+      const tricky = (prefix, items) => items.filter(x => st.miss[prefix + x] && (st.streak[prefix + x] || 0) < 2)
+        .sort((a, b) => st.miss[prefix + b] - st.miss[prefix + a]).slice(0, 8);
+      const hard = glyphs.filter(ch => (st.hard[ch] || 0) >= 1).sort((a, b) => st.hard[b] - st.hard[a]).slice(0, 8);
+      const groups = [
+        ['Tracing', hard.map(ch => /\d/.test(ch) ? ch : (ch === ch.toUpperCase() ? 'big ' : 'little ') + ch)],
+        ['Letter sounds', tricky('ph:', low)],
+        ['First sounds', tricky('snd:', low)],
+        ['Sight words', tricky('sw:', sightWords)],
+        ['Spelling', tricky('bw:', buildWords)]
+      ].filter(g => g[1].length);
+      const played = Object.keys(st.seen).length || Object.keys(st.trace).length;
+
+      return h('section.panel',
+        h('h2', 'How she is doing'),
+        stat('Letters and numbers traced', glyphs.filter(ch => (st.trace[ch] || 0) >= 3).length, glyphs.length),
+        stat('Letter sounds she knows', low.filter(l => knows('ph:' + l)).length, 26),
+        stat('First sounds she knows', low.filter(l => knows('snd:' + l)).length, 26),
+        stat('Sight words she knows', sightWords.filter(w => knows('sw:' + w)).length, sightWords.length),
+        stat('Words she can spell', buildWords.filter(w => knows('bw:' + w)).length, buildWords.length),
+        stat('Stories read', D.books.filter(b => st.books[b.title]).length, D.books.length),
+        h('p.fine', 'She knows something once she has got it right first time, three times in a row.'),
+        h('h2', 'Needs more practice'),
+        groups.length ? groups.map(([label, items]) => h('p.tricky', h('b', label + ': '), items.map(x => h('span.chip', x))))
+          : h('p', played ? 'Nothing right now.' : 'This fills in as she plays.'),
+        groups.length ? h('p.fine', 'The games bring these back more often on their own. Letters she needed help tracing are also shown at the top of Trace letters.') : '',
+        h('h2', 'Letter by letter'),
+        h('div.pgrid', low.map(l => {
+          const state = knows('ph:' + l) ? '.got' : st.seen['ph:' + l] ? '.some' : '';
+          const stars = (st.trace[l.toUpperCase()] || 0) + (st.trace[l] || 0);
+          return h('button.pcell' + state, { onclick: () => Voice.say(L.saysSound(l)), 'aria-label': `Hear the sound of ${l.toUpperCase()}` },
+            h('span', l.toUpperCase() + l), h('small', stars + '/6'));
+        })),
+        h('p.fine', 'Green: she knows the letter\'s sound. Yellow: she is practising it. The small number is how many of the six tracing stars she has for the big and little letter. Tap a letter to hear its sound.'));
+    }
+
     function settings() {
       const preview = h('div.name-preview', st.name ? ink(st.name, { gap: 13 }) : '');
       const name = h('input', { type: 'text', value: st.name, maxlength: '12', placeholder: 'First name', autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false' });
@@ -618,6 +800,7 @@
       const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
       body.replaceChildren(
+        progress(),
         h('section.panel',
           row('Her name', 'She can trace it in Write words. It is saved on this device only.', name),
           preview),
@@ -630,6 +813,8 @@
         h('section.panel',
           h('h2', 'The three stars'),
           h('p', 'In the games, the stars at the top right set the level. Tap them to move from easy to hard. In Trace letters, each letter is written three times with less help each time.'),
+          h('h2', 'Sounds, not just names'),
+          h('p', 'Letter sounds teaches the sound each letter usually makes: "mmm", not "em". In Build words, short words such as cat are sounded out letter by letter. Stories are short books made of words from the other games, with one question at the end.'),
           h('h2', 'Writing with Apple Pencil'),
           h('p', 'Her own pencil line shows on the paper and gets thicker when she presses harder. The letter fills with color as she stays on it. Once the Pencil touches the paper, a resting hand is ignored.'),
           h('h2', 'When a letter goes wrong'),
@@ -654,7 +839,7 @@
   }
 
   /* ---------- start ---------- */
-  const routes = { home, letters, trace, sounds, sight, read, build, write, word, grownups };
+  const routes = { home, letters, trace, phonics, sounds, sight, read, books, book, build, write, word, grownups };
 
   window.addEventListener('hashchange', render);
   /* A hand resting on the screen while she writes with the Pencil must not

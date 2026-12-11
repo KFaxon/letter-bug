@@ -127,5 +127,44 @@ window.Data = {
     { l: 2, t: 'The duck swims in the pond.', a: '🦆', x: ['🐔', '🦉'] }
   ],
 
+  // The sound each letter usually makes. Letters with the same sound share a recording.
+  sound: { a: 'a', b: 'b', c: 'k', d: 'd', e: 'e', f: 'f', g: 'g', h: 'h', i: 'i', j: 'j', k: 'k', l: 'l', m: 'm',
+           n: 'n', o: 'o', p: 'p', q: 'kw', r: 'r', s: 's', t: 't', u: 'u', v: 'v', w: 'w', x: 'ks', y: 'y', z: 'z' },
+  // Key words that do not begin with their letter's usual sound.
+  oddStart: ['airplane', 'ice cream', 'island', 'orange', 'owl', 'onion', 'unicorn', 'x-ray'],
+  // Words to build in which every letter makes its usual sound, so they are sounded out.
+  soundOut: ['cat', 'dog', 'sun', 'pig', 'bug', 'hat', 'bed', 'cup', 'fox', 'hen', 'bat', 'bus', 'map', 'pan', 'pen',
+             'van', 'web', 'leg', 'nut', 'rat', 'box', 'ant', 'bag', 'mug', 'net', 'ram', 'cab', 'hug',
+             'frog', 'drum', 'crab', 'gift', 'hand', 'milk'],
+
+  // Little books: e = cover, pages of t = words and e = picture, then q = a question with
+  // a = the right picture and x = wrong ones.
+  books: [
+    { title: 'The Red Hat', e: '🎩',
+      pages: [{ t: 'I see a hat.', e: '🎩' }, { t: 'The hat is red.', e: '🔴🎩' },
+              { t: 'A cat sat on the hat.', e: '🐱🎩' }, { t: 'Oh no! The hat is flat.', e: '🙀' }],
+      q: { t: 'Who sat on the hat?', a: '🐱', x: ['🐶', '🐸'] } },
+    { title: 'My Dog', e: '🐶',
+      pages: [{ t: 'I have a dog.', e: '🐶' }, { t: 'My dog is brown.', e: '🐕' },
+              { t: 'My dog can run and jump.', e: '🐕💨' }, { t: 'I love my dog.', e: '🐶❤️' }],
+      q: { t: 'What pet do I have?', a: '🐶', x: ['🐱', '🐰'] } },
+    { title: 'The Little Bug', e: '🐞',
+      pages: [{ t: 'A bug is on a leaf.', e: '🐞🍁' }, { t: 'The bug is red and black.', e: '🐞' },
+              { t: 'The bug can go up.', e: '🐞⬆️' }, { t: 'Up, up, up to the sun!', e: '☀️' }],
+      q: { t: 'Where did the bug go?', a: '☀️', x: ['🌙', '🏠'] } },
+    { title: 'Jump, Frog, Jump', e: '🐸',
+      pages: [{ t: 'The frog sat on a log.', e: '🐸🪵' }, { t: 'The frog can see a pond.', e: '🐸👀' },
+              { t: 'Jump, frog, jump!', e: '🐸⬆️' }, { t: 'Now the frog is in the pond.', e: '🐸💦' }],
+      q: { t: 'Who can jump?', a: '🐸', x: ['🐢', '🐌'] } },
+    { title: 'The Big Bus', e: '🚌',
+      pages: [{ t: 'Here is the bus.', e: '🚌' }, { t: 'The bus is big and yellow.', e: '🚌💛' },
+              { t: 'We ride on the bus.', e: '👧🚌👦' }, { t: 'We go to school.', e: '🏫' }],
+      q: { t: 'What did we ride on?', a: '🚌', x: ['🚗', '🚲'] } },
+    { title: 'Good Night', e: '🌙',
+      pages: [{ t: 'The sun is down.', e: '🌇' }, { t: 'I see the moon.', e: '🌙' },
+              { t: 'I see a little star.', e: '⭐' }, { t: 'Good night, moon.', e: '😴🌙' }],
+      q: { t: 'What did I see?', a: '🌙', x: ['🌈', '☂️'] } }
+  ],
+
   cheers: ['Great job!', 'You did it!', 'Wow!', 'Super!', 'Way to go!', 'Nice work!']
 };
