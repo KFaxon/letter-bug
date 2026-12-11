@@ -1,0 +1,14 @@
+{
+  "name": "letter-bug-voice",
+  "private": true,
+  "type": "module",
+  "description": "Records every line Letter Bug says, using the open-source Kokoro voice.",
+  "scripts": {
+    "voice": "node make-voice.mjs"
+  },
+  "dependencies": {
+    "kokoro-js": "^1.2.1",
+    "@huggingface/transformers": "^3.5.1",
+    "phonemizer": "^1.2.1"
+  }
+}

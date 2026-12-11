@@ -1,0 +1,4 @@
+node_modules/
+tools/voice/.work/
+.DS_Store
+Thumbs.db
