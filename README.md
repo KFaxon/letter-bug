@@ -15,6 +15,12 @@ nothing to buy. It keeps working with no internet once it is on the Home Screen.
 | Write words | Traces whole words, including her own name. |
 | Read and match | Reads a short sentence and taps the matching picture. |
 
+When a try at tracing goes wrong (started in the wrong place, went the wrong
+way, wandered off the letter, or stopped part of the way), the stray line is
+rubbed out, the green dot moves to where the Pencil should go, and the ladybug
+walks the way from there. After two wrong tries at the same stroke its shape
+comes back, even at the "from memory" level, and the paper gets more forgiving.
+
 The stars at the top right of each game set the level, easy to hard.
 The sliders button on the home screen opens settings for grown-ups: her name,
 slower speech, and Apple Pencil only.
@@ -53,7 +59,8 @@ Then open http://localhost:8123.
 - Letter shapes and stroke order: `js/glyphs.js`
 
 After adding words or sentences, record them (needs [ffmpeg](https://ffmpeg.org);
-the first run downloads about 500 MB of voice models):
+the first run downloads about 500 MB of voice models). Only the new lines are
+recorded; `FRESH=1 node make-voice.mjs` records everything again:
 
 ```
 cd tools/voice

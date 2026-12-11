@@ -25,6 +25,11 @@
     traceHear: ch => isNum(ch) ? [cap(L.kind(ch)) + '.']
       : [cap(L.kind(ch)) + '.', L.isFor(ch, D.keys[ch.toLowerCase()][0][0])],
     traceNext: rep => [rep === 1 ? 'Great! Now follow the dots.' : 'Yes! Now try it all by yourself.'],
+    // When a try at tracing goes wrong.
+    helpStart: ['Start at the green dot.'],
+    helpResume: ['Keep going from the green dot.'],
+    helpWatch: ['Watch the ladybug. Then you try.'],
+    helpDot: ['Tap the green dot.'],
 
     soundAsk: word => [L.word(word), 'What letter does it start with?'],
     soundYes: (ch, word) => ['Yes!', L.isFor(ch, word)],
@@ -83,6 +88,7 @@
       add(L.nameStart);
       add(L.nameDone);
       add(L.slowTest);
+      [L.helpStart, L.helpResume, L.helpWatch, L.helpDot].forEach(add);
 
       return { parts: Array.from(parts), sentences: D.read.map(s => s.t) };
     }

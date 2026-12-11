@@ -4,8 +4,9 @@
      node make-voice.mjs
 
    The voice is Kokoro, an open-source voice that runs on this computer.
-   ffmpeg must be on the PATH. Recordings are kept in .work, so a second run
-   only records what is new.
+   ffmpeg must be on the PATH. Lines that already have a recording in
+   ../../voice keep it, so a run only records what is new. FRESH=1 records
+   everything again (after changing how something is pronounced, say).
 
    Every recording is played back to a speech recogniser (Whisper). A take
    only counts if the recogniser hears the right words. If it does not, the
@@ -244,13 +245,30 @@ function takes(part, ph) {
 
 /* ---------- run ---------- */
 const only = process.argv[2] === 'sample' ? process.argv.slice(3) : null;
+
+// The recordings the app has now.
+const old = { packs: {} };
+if (!only && !process.env.FRESH && fs.existsSync(path.join(OUT, 'index.js'))) {
+  const was = { self: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(OUT, 'index.js'), 'utf8'), was);
+  const lines = was.self.VoiceLines;
+  if (lines && lines.voice === VOICE && lines.normal && lines.slow) old.lines = lines;
+}
+function oldClip(set, part) {
+  const at = old.lines && old.lines[set].lines[part];
+  if (!at) return null;
+  const name = old.lines[set].packs[at[0]];
+  if (!(name in old.packs)) old.packs[name] = fs.existsSync(path.join(APP, name)) ? fs.readFileSync(path.join(APP, name)) : null;
+  const pack = old.packs[name];
+  return pack && pack.length >= at[1] + at[2] ? { mp3: pack.subarray(at[1], at[1] + at[2]), times: at[3] } : null;
+}
 const share = (process.env.SHARE || '').split('/').map(Number);
 const todo = only || parts;
 console.log(`${todo.length} parts to say, ${todo.join('').length} letters`);
 
 const pcmDir = dir('pcm'), mp3Dir = dir('mp3'), heardDir = dir('heard');
 const jobs = [];                                 // { part, ph, id, heard }
-let made = 0;
+let made = 0, kept = 0;
 const started = Date.now();
 
 for (const [n, part] of todo.entries()) {
@@ -262,7 +280,16 @@ for (const [n, part] of todo.entries()) {
     slow: path.join(mp3Dir, id + '-slow.mp3'), heard: path.join(heardDir, id + '.json') };
   if (share[1] && n % share[1] !== share[0]) continue;
 
-  if (!fs.existsSync(file.heard)) {
+  const was = fs.existsSync(file.heard) ? null : oldClip('normal', part), wasSlow = was && oldClip('slow', part);
+  if (wasSlow) {
+    fs.writeFileSync(file.mp3, was.mp3);
+    fs.writeFileSync(file.slow, wasSlow.mp3);
+    fs.writeFileSync(file.heard, JSON.stringify({
+      text: part, seconds: +(was.mp3.length * 8 / 48000).toFixed(2), how: 'kept from the last recording', verdict: 0,
+      words: was.times ? part.split(' ').map((w, i) => [w, was.times[i]]) : []
+    }));
+    kept++;
+  } else if (!fs.existsSync(file.heard)) {
     let best = null;
     for (const [how, make] of given ? [['as given', () => speak(ph)]] : takes(part, ph)) {
       const sound = await make();
@@ -282,7 +309,7 @@ for (const [n, part] of todo.entries()) {
   }
   jobs.push({ part, ph, id, file, heard: JSON.parse(fs.readFileSync(file.heard, 'utf8')) });
 }
-console.log(`recorded ${made} new, ${jobs.length - made} kept`);
+console.log(`recorded ${made} new, kept ${kept} from the app and ${jobs.length - made - kept} from .work`);
 if (share[1]) process.exit(0);
 
 if (only) {

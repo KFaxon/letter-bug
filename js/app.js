@@ -269,6 +269,22 @@
   /* ---------- trace letters ---------- */
   let tab = 'UP';
 
+  // What to say when a try at tracing goes wrong. The same words twice in a row would nag.
+  function coach() {
+    let said = null, at = -1e9;
+    return help => {
+      const line = help.kind === 'dot' ? L.helpDot
+        : help.kind === 'resume' ? L.helpResume             // she got part of the way: carry on from there
+        : help.kind === 'start' && help.misses < 2 ? L.helpStart
+        : L.helpWatch;
+      const now = performance.now();
+      if (line === said && now - at < 6000) return;
+      said = line;
+      at = now;
+      Voice.say(line);
+    };
+  }
+
   function letters(root) {
     const tabs = h('div.tabs', [['UP', 'ABC'], ['LOW', 'abc'], ['NUM', '123']].map(([k, label]) =>
       h('button.tab' + (k === tab ? '.on' : ''), { onclick: () => { tab = k; render(); }, 'aria-label': label }, ink(label, { gap: 12, box: [0, 80] }))));
@@ -293,7 +309,7 @@
 
     function start() {
       if (tracer) tracer.destroy();
-      tracer = new Tracer(stage, ch, { level: rep + 1, tint: at, onStroke: () => Sfx.pop(), onDone: done });
+      tracer = new Tracer(stage, ch, { level: rep + 1, tint: at, onStroke: () => Sfx.pop(), onHelp: coach(), onDone: done });
     }
 
     function done() {
@@ -533,6 +549,7 @@
         level: (st.wrote[w] || 0) >= 2 ? 2 : 1,
         onStroke: () => Sfx.pop(),
         onGlyph: ch => Voice.say(L.letter(ch)),
+        onHelp: coach(),
         onDone: done
       });
     }
@@ -615,6 +632,8 @@
           h('p', 'In the games, the stars at the top right set the level. Tap them to move from easy to hard. In Trace letters, each letter is written three times with less help each time.'),
           h('h2', 'Writing with Apple Pencil'),
           h('p', 'Her own pencil line shows on the paper and gets thicker when she presses harder. The letter fills with color as she stays on it. Once the Pencil touches the paper, a resting hand is ignored.'),
+          h('h2', 'When a letter goes wrong'),
+          h('p', 'If her line starts in the wrong place, goes the wrong way or wanders off, that part is rubbed out, the green dot shows where the Pencil goes, and the ladybug walks the way. After two tries at the same stroke, its shape comes back and the paper gets more forgiving.'),
           h('h2', 'No sound?'),
           h('p', 'Turn the volume up. On an older iPad or iPhone, also switch off silent mode.'),
           h('h2', 'A nicer voice for her name'),
