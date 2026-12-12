@@ -47,9 +47,11 @@
     phonNo: ch => L.soundNo(ch).concat(L.saysSound(ch)),
     phonPicAsk: ch => ['Which one starts with this sound?', L.sound(ch)],
 
-    sightAsk: w => [`Find the word: ${w}.`],
+    // The word is its own recording, said clearly: inside a sentence the voice
+    // mumbles small words such as am, the and to.
+    sightAsk: w => ['Find the word:', L.word(w)],
     sightYes: (w, cheer) => [L.word(w), cheer],
-    sightNo: w => [`That word is ${w}.`],
+    sightNo: w => ['That word is:', L.word(w)],
 
     readIntro: ['Read the words. Then tap the picture.'],
     readAgain: ['Read it again.'],
